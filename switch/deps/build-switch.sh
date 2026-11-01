@@ -129,7 +129,7 @@ command -v git >/dev/null || { echo "git is required" >&2; exit 1; }
 # 1) Clone (shallow, with submodules) if missing.
 if [[ ! -e "$LIBPEER_DIR/.git" ]]; then
   mkdir -p "$DEPS_DIR/src"
-  git clone --recursive --depth 1 --shallow-submodules "$LIBPEER_REPO" "$LIBPEER_DIR"
+  git clone --recursive "$LIBPEER_REPO" "$LIBPEER_DIR" && git -C "$LIBPEER_DIR" checkout -q 9319aa434cb9e893faed0293ba9d2a21eca59c8b && git -C "$LIBPEER_DIR" submodule update --init --recursive
 fi
 
 # 2) Apply patches (idempotent: skipped when already applied).
