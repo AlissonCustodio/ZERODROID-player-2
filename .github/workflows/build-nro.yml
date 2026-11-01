@@ -1,0 +1,38 @@
+name: Build ZERODROID NRO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Baixar o codigo
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Compilar dependencias (WebRTC)
+        working-directory: switch
+        run: bash deps/build-switch.sh
+
+      - name: Compilar o NRO
+        run: |
+          docker run --rm -v "$PWD":/work -w /work/switch devkitpro/devkita64 bash -c "
+            set -e
+            dkp-pacman -Syu --noconfirm
+            dkp-pacman -S --noconfirm switch-dev switch-portlibs
+            make -j4
+          "
+
+      - name: Guardar o NRO
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZERODROID-nro
+          path: |
+            switch/*.nro
+            **/*.nro
+          if-no-files-found: error
