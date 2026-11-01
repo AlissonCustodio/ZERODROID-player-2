@@ -364,7 +364,10 @@ void Engine::start(int appId, const std::string& preferredGateway) {
     presentedFirstFrame_ = false;
     channelAssociationReady_ = false;
     peerState_ = PEER_CONNECTION_NEW;
-    controllerId_ = -1;
+    for (int player = 0; player < kMaxPlayers; ++player) {
+        controllerIds_[player] = -1;
+        playerWanted_[player] = (player == 0);
+    }
     inputCommand_ = 0;
     guidePressed_ = false;
     pingMs_ = -1;
@@ -372,9 +375,11 @@ void Engine::start(int appId, const std::string& preferredGateway) {
     nativeMediaStarted_ = false;
     nativeStartedTicks_ = 0;
     dataChannelOpened_ = false;
-    padInitialized_ = false;
+    {
+        std::lock_guard<std::mutex> lock(inputMutex_);
+        for (auto& padState : padState_) padState = PadInputState{};
+    }
     inputLogged_ = false;
-    previousGuide_ = false;
     remoteCandidates_.clear();
     {
         std::lock_guard<std::mutex> lock(nativeMutex_);
@@ -415,11 +420,13 @@ void Engine::stop() {
     quit_ = true;
     videoCv_.notify_all();
     if (control_.connected()) {
-        const int id = controllerId_.load();
-        if (id > 0) {
-            control_.send_text(nlohmann::json({
-                {"type", "controller"}, {"action", "disconnected"},
-                {"id", id}}).dump());
+        for (int player = 0; player < kMaxPlayers; ++player) {
+            const int id = controllerIds_[player].exchange(-1);
+            if (id > 0) {
+                control_.send_text(nlohmann::json({
+                    {"type", "controller"}, {"action", "disconnected"},
+                    {"id", id}}).dump());
+            }
         }
         control_.send_text(nlohmann::json({
             {"type", "settings"}, {"action", "terminating"}}).dump());
@@ -491,8 +498,8 @@ void Engine::worker() {
     if (!connect_gateway(config)) return;
 
     bool peerRequested = false;
-    bool announcedController = false;
-    uint64_t lastControllerAnnouncement = 0;
+    bool announcedController[kMaxPlayers] = {};
+    uint64_t lastControllerAnnouncement[kMaxPlayers] = {};
     uint64_t lastPingRequest = 0;
     uint64_t connectedAt = SDL_GetTicks64();
     uint64_t lastConsent = connectedAt;
@@ -522,17 +529,25 @@ void Engine::worker() {
         }
         const int measuredPing = control_.last_ping_ms();
         if (measuredPing >= 0) pingMs_ = measuredPing;
-        if (controllerId_.load() <= 0 &&
-            (!announcedController ||
-             controlNow - lastControllerAnnouncement >= 2000)) {
-            announcedController = true;
-            lastControllerAnnouncement = controlNow;
+        for (int player = 0; player < kMaxPlayers; ++player) {
+            if (!playerWanted_[player].load() ||
+                controllerIds_[player].load() > 0) {
+                continue;
+            }
+            if (announcedController[player] &&
+                controlNow - lastControllerAnnouncement[player] < 2000) {
+                continue;
+            }
+            announcedController[player] = true;
+            lastControllerAnnouncement[player] = controlNow;
             // The Android TV client uses String.valueOf(localDeviceId). The
             // gateway returns this name together with the assigned remote id.
+            // Jogadores sao registrados como "1" e "2".
             send_control_json(nlohmann::json({
                 {"type", "controller"}, {"action", "connected"},
-                {"name", "1"}}).dump());
-            log("controller registration requested name=1");
+                {"name", std::to_string(player + 1)}}).dump());
+            log("controller registration requested name=" +
+                std::to_string(player + 1));
         }
         if (state_ == EngineState::Failed) return;
 
@@ -1233,14 +1248,43 @@ void Engine::handle_control_message(const std::string& raw) {
     if (type == "controller" && action == "connected") {
         const int id = json_int(message, "id");
         if (id > 0) {
-            controllerId_ = id;
+            int player = -1;
+            const auto nameIt = message.find("name");
+            if (nameIt != message.end()) {
+                int number = 0;
+                if (nameIt->is_string()) {
+                    try {
+                        number = std::stoi(nameIt->get<std::string>());
+                    } catch (...) {
+                    }
+                } else if (nameIt->is_number_integer()) {
+                    number = nameIt->get<int>();
+                }
+                if (number >= 1 && number <= kMaxPlayers) player = number - 1;
+            }
+            if (player < 0) {
+                // O gateway nao devolveu um nome utilizavel: entrega o id ao primeiro
+                // jogador que ainda esta esperando registro.
+                for (int candidate = 0; candidate < kMaxPlayers; ++candidate) {
+                    if (playerWanted_[candidate].load() &&
+                        controllerIds_[candidate].load() <= 0) {
+                        player = candidate;
+                        break;
+                    }
+                }
+            }
+            if (player < 0) {
+                log("controller registered but no player is waiting id=" +
+                    std::to_string(id));
+                return;
+            }
+            controllerIds_[player] = id;
             {
                 std::lock_guard<std::mutex> lock(inputMutex_);
-                padInitialized_ = false;
+                padState_[player] = PadInputState{};
                 inputLogged_ = false;
             }
-            log("controller registered name=" +
-                message.value("name", std::string("?")) +
+            log("controller registered player=" + std::to_string(player + 1) +
                 " id=" + std::to_string(id));
         } else {
             log("controller connected response without usable id");
@@ -1302,25 +1346,43 @@ void Engine::send_input_json(nlohmann::json payload) {
     }
 }
 
-void Engine::send_gamepad(HidAnalogStickState left,
+void Engine::set_player_connected(int player, bool connected) {
+    if (player < 1 || player >= kMaxPlayers) return;  // jogador 1 sempre ativo
+    if (playerWanted_[player].exchange(connected) == connected) return;
+    log(std::string("player ") + std::to_string(player + 1) +
+        (connected ? " controller connected" : " controller removed"));
+    if (connected) return;  // a thread worker registra no gateway
+    const int id = controllerIds_[player].exchange(-1);
+    if (id > 0 && control_.connected()) {
+        send_control_json(nlohmann::json({
+            {"type", "controller"}, {"action", "disconnected"},
+            {"id", id}}).dump());
+    }
+    std::lock_guard<std::mutex> lock(inputMutex_);
+    padState_[player] = PadInputState{};
+}
+
+void Engine::send_gamepad(int player, HidAnalogStickState left,
                           HidAnalogStickState right, u64 buttons) {
-    const int id = controllerId_.load();
+    if (player < 0 || player >= kMaxPlayers) return;
+    const int id = controllerIds_[player].load();
     if (id <= 0 || !control_.connected()) return;
     std::lock_guard<std::mutex> lock(inputMutex_);
-
+    PadInputState& state = padState_[player];
     const bool stickComboGuide =
         (buttons & HidNpadButton_StickL) &&
         (buttons & HidNpadButton_StickR);
-    const bool guide = guidePressed_.load() || stickComboGuide;
+    // O botao Guide por toque pertence ao jogador 1.
+    const bool guide =
+        (player == 0 && guidePressed_.load()) || stickComboGuide;
     u64 effectiveButtons = buttons;
     if (stickComboGuide) {
         effectiveButtons &= ~(HidNpadButton_StickL | HidNpadButton_StickR);
     }
-
     auto sendButton = [&](u64 mask, int index) {
-        const bool before = (previousButtons_ & mask) != 0;
+        const bool before = (state.buttons & mask) != 0;
         const bool after = (effectiveButtons & mask) != 0;
-        if (!padInitialized_ || before != after) {
+        if (!state.initialized || before != after) {
             send_input_json({{"type", "controller"}, {"action", "button"},
                              {"id", id}, {"button", index},
                              {"value", after ? 1 : 0}});
@@ -1340,9 +1402,9 @@ void Engine::send_gamepad(HidAnalogStickState left,
         sendButton(HidNpadButton_Y, 3);
     }
     sendButton(HidNpadButton_L | HidNpadButton_LeftSL |
-                   HidNpadButton_RightSL, 4);
+               HidNpadButton_RightSL, 4);
     sendButton(HidNpadButton_R | HidNpadButton_LeftSR |
-                   HidNpadButton_RightSR, 5);
+               HidNpadButton_RightSR, 5);
     sendButton(HidNpadButton_Minus, 6);
     sendButton(HidNpadButton_Plus, 7);
     sendButton(HidNpadButton_StickL, 8);
@@ -1350,14 +1412,13 @@ void Engine::send_gamepad(HidAnalogStickState left,
     // Android can report digital trigger KeyEvents in addition to axes.
     sendButton(HidNpadButton_ZL, 10);
     sendButton(HidNpadButton_ZR, 11);
-    if (!padInitialized_ || guide != previousGuide_) {
+    if (!state.initialized || guide != state.guide) {
         send_input_json({{"type", "controller"}, {"action", "button"},
                          {"id", id}, {"button", 16},
                          {"value", guide ? 1 : 0}});
     }
-
     auto sendAxis = [&](int index, int before, int after) {
-        if (!padInitialized_ || axis_changed(before, after)) {
+        if (!state.initialized || axis_changed(before, after)) {
             send_input_json({{"type", "controller"}, {"action", "axes"},
                              {"id", id}, {"axes", index}, {"value", after}});
         }
@@ -1366,17 +1427,16 @@ void Engine::send_gamepad(HidAnalogStickState left,
     const int leftY = controller_axis(-left.y);
     const int rightX = controller_axis(right.x);
     const int rightY = controller_axis(-right.y);
-    sendAxis(0, controller_axis(previousLeft_.x), leftX);
-    sendAxis(1, controller_axis(-previousLeft_.y), leftY);
-    sendAxis(3, controller_axis(previousRight_.x), rightX);
-    sendAxis(4, controller_axis(-previousRight_.y), rightY);
-    const int oldZl = (previousButtons_ & HidNpadButton_ZL) ? 32767 : -32767;
+    sendAxis(0, controller_axis(state.left.x), leftX);
+    sendAxis(1, controller_axis(-state.left.y), leftY);
+    sendAxis(3, controller_axis(state.right.x), rightX);
+    sendAxis(4, controller_axis(-state.right.y), rightY);
+    const int oldZl = (state.buttons & HidNpadButton_ZL) ? 32767 : -32767;
     const int newZl = (effectiveButtons & HidNpadButton_ZL) ? 32767 : -32767;
-    const int oldZr = (previousButtons_ & HidNpadButton_ZR) ? 32767 : -32767;
+    const int oldZr = (state.buttons & HidNpadButton_ZR) ? 32767 : -32767;
     const int newZr = (effectiveButtons & HidNpadButton_ZR) ? 32767 : -32767;
     sendAxis(2, oldZl, newZl);
     sendAxis(5, oldZr, newZr);
-
     int hat = 0;
     const bool up = effectiveButtons & HidNpadButton_Up;
     const bool down = effectiveButtons & HidNpadButton_Down;
@@ -1390,12 +1450,11 @@ void Engine::send_gamepad(HidAnalogStickState left,
     else if (rightPressed) hat = 2;
     else if (down) hat = 4;
     else if (leftPressed) hat = 8;
-
     int oldHat = 0;
-    const bool oldUp = previousButtons_ & HidNpadButton_Up;
-    const bool oldDown = previousButtons_ & HidNpadButton_Down;
-    const bool oldLeft = previousButtons_ & HidNpadButton_Left;
-    const bool oldRight = previousButtons_ & HidNpadButton_Right;
+    const bool oldUp = state.buttons & HidNpadButton_Up;
+    const bool oldDown = state.buttons & HidNpadButton_Down;
+    const bool oldLeft = state.buttons & HidNpadButton_Left;
+    const bool oldRight = state.buttons & HidNpadButton_Right;
     if (oldUp && oldLeft) oldHat = 9;
     else if (oldUp && oldRight) oldHat = 3;
     else if (oldDown && oldLeft) oldHat = 12;
@@ -1404,16 +1463,15 @@ void Engine::send_gamepad(HidAnalogStickState left,
     else if (oldRight) oldHat = 2;
     else if (oldDown) oldHat = 4;
     else if (oldLeft) oldHat = 8;
-    if (!padInitialized_ || hat != oldHat) {
+    if (!state.initialized || hat != oldHat) {
         send_input_json({{"type", "controller"}, {"action", "pad"},
                          {"id", id}, {"hat", hat}});
     }
-
-    previousLeft_ = left;
-    previousRight_ = right;
-    previousButtons_ = effectiveButtons;
-    previousGuide_ = guide;
-    padInitialized_ = true;
+    state.left = left;
+    state.right = right;
+    state.buttons = effectiveButtons;
+    state.guide = guide;
+    state.initialized = true;
 }
 
 void Engine::on_video(uint8_t* data, size_t size, void* user) {

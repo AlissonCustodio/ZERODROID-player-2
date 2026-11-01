@@ -364,8 +364,12 @@ int main(int argc, char* argv[]) {
     auto covers = std::make_unique<gnx::Covers>(
         gfx, "sdmc:/switch/ZERODROID/covers");
 
+    // Dois jogadores: "pad" = jogador 1 (No1/portatil), "pad2" = jogador 2 (No2).
+    padConfigureInput(2, HidNpadStyleSet_NpadStandard);
     PadState pad;
+    PadState pad2;
     padInitializeDefault(&pad);
+    padInitialize(&pad2, HidNpadIdType_No2);
     hidInitializeTouchScreen();
 
     // 3. Initialize ZERODROID Boosteroid Engine
@@ -564,6 +568,7 @@ int main(int argc, char* argv[]) {
     // 4. Main SDL2 Graphical Render Loop
     while (appletMainLoop()) {
         padUpdate(&pad);
+        padUpdate(&pad2);
         u64 kDown = padGetButtonsDown(&pad);
         const u64 kHeld = padGetButtons(&pad);
 
@@ -615,7 +620,14 @@ int main(int argc, char* argv[]) {
                 HidNpadButton_L | HidNpadButton_R | HidNpadButton_Minus;
             const bool leaveStream = (kHeld & exitMask) == exitMask;
             stream->send_gamepad(
-                padGetStickPos(&pad, 0), padGetStickPos(&pad, 1), kHeld);
+                0, padGetStickPos(&pad, 0), padGetStickPos(&pad, 1), kHeld);
+            const bool secondPadConnected = padIsConnected(&pad2);
+            stream->set_player_connected(1, secondPadConnected);
+            if (secondPadConnected) {
+                stream->send_gamepad(
+                    1, padGetStickPos(&pad2, 0), padGetStickPos(&pad2, 1),
+                    padGetButtons(&pad2));
+            }
             stream->pump_video();
 
             const auto streamState = stream->state();

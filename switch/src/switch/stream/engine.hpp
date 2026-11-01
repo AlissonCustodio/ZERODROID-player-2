@@ -55,8 +55,12 @@ public:
     std::string gateway() const;
 
     // libnx state -> Boosteroid's Android TV controller protocol.
-    void send_gamepad(HidAnalogStickState left, HidAnalogStickState right,
-                      u64 buttons);
+    void send_gamepad(int player, HidAnalogStickState left,
+                      HidAnalogStickState right, u64 buttons);
+    // Jogador 1 (indice 0) esta sempre ativo. Chame com true/false quando o
+    // segundo controle (indice 1) conectar/desconectar; o registro no gateway e
+    // automatico.
+    void set_player_connected(int player, bool connected);
     void set_xbox_face_layout(bool enabled) { xboxFaceLayout_ = enabled; }
     void set_guide_button_pressed(bool pressed) {
         guidePressed_ = pressed;
@@ -83,6 +87,17 @@ public:
     void log(const std::string& line);
 
 private:
+    static constexpr int kMaxPlayers = 2;
+
+    // Ultimo estado enviado ao gateway, um por jogador, para que botoes e
+    // eixos de cada controle sejam comparados de forma independente.
+    struct PadInputState {
+        bool initialized{false};
+        bool guide{false};
+        HidAnalogStickState left{};
+        HidAnalogStickState right{};
+        u64 buttons{0};
+    };
     struct VideoAccessUnit {
         std::vector<uint8_t> data;
         uint32_t timestamp{0};
@@ -144,7 +159,10 @@ private:
     std::atomic<bool> presentedFirstFrame_{false};
     std::atomic<bool> channelAssociationReady_{false};
     std::atomic<PeerConnectionState> peerState_{PEER_CONNECTION_NEW};
-    std::atomic<int> controllerId_{-1};
+    // Id remoto atribuido pelo gateway a cada jogador (-1 = nao registrado).
+    std::atomic<int> controllerIds_[kMaxPlayers] = {{-1}, {-1}};
+    // Jogador 1 sempre ativo; jogador 2 so quando ha um controle conectado.
+    std::atomic<bool> playerWanted_[kMaxPlayers] = {{true}, {false}};
     std::atomic<uint32_t> inputCommand_{0};
     std::atomic<bool> xboxFaceLayout_{false};
     std::atomic<bool> guidePressed_{false};
@@ -194,12 +212,8 @@ private:
     double nextPresentCounter_{0.0};
 
     std::mutex inputMutex_;
-    bool padInitialized_{false};
+    PadInputState padState_[kMaxPlayers];
     bool inputLogged_{false};
-    bool previousGuide_{false};
-    HidAnalogStickState previousLeft_{};
-    HidAnalogStickState previousRight_{};
-    u64 previousButtons_{0};
 
     std::mutex rumbleMutex_;
     RumbleCommand rumble_;
