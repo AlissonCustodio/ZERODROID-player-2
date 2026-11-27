@@ -33,7 +33,7 @@ bool Gfx::init() {
     if (TTF_Init() != 0) return false;
     IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG | IMG_INIT_WEBP);
 
-    window_ = SDL_CreateWindow("ZERODROID", SDL_WINDOWPOS_CENTERED,
+    window_ = SDL_CreateWindow("Switch Boosteroid", SDL_WINDOWPOS_CENTERED,
                                SDL_WINDOWPOS_CENTERED, kWidth, kHeight,
                                SDL_WINDOW_SHOWN);
     if (!window_) return false;

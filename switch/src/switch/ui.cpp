@@ -34,11 +34,11 @@ int draw_brand_bar(Gfx& gfx, const std::string& version) {
     gfx.text_centered("Z", logo.x + logo.w / 2, logo.y + 6, FontSize::Title,
                       Color{20, 12, 4});
 
-    gfx.text("ZERODROID", 134, 18, FontSize::Body, kText);
+    gfx.text("Switch Boosteroid", 134, 18, FontSize::Body, kText);
     gfx.text(version.empty() ? std::string("Cloud Gaming")
                              : "Cloud Gaming  v" + version,
              134, 56, FontSize::Small, kTextDim);
-    return 134 + std::max(gfx.text_width("ZERODROID", FontSize::Body),
+    return 134 + std::max(gfx.text_width("Switch Boosteroid", FontSize::Body),
                           gfx.text_width("Cloud Gaming  v" + version,
                                          FontSize::Small));
 }

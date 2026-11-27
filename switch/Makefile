@@ -9,12 +9,12 @@ endif
 
 include $(DEVKITPRO)/libnx/switch_rules
 
-APP_TITLE   := ZERODROID
+APP_TITLE   := Switch Boosteroid
 APP_AUTHOR  := Zero Data
 APP_VERSION := 0.8.2
 APP_ICON    := icon.jpg
 
-TARGET   := ZERODROID_v0.8.2
+TARGET   := SwitchBoosteroid_v0.8.2
 BUILD    := build-switch
 SOURCES  := src/core src/switch
 INCLUDES := src vendor deps/shim/include

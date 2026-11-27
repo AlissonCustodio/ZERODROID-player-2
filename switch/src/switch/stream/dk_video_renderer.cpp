@@ -847,7 +847,7 @@ void DkVideoRenderer::rasterize_quick_menu() {
         QuickRect menu = local(kQuickPanelRect);
         fill(menu.x, menu.y, menu.w, menu.h, panel);
         frame(menu.x, menu.y, menu.w, menu.h, 3, accent);
-        blit_quick_text("ZERODROID SETTINGS", menu.x + 20, menu.y + 16);
+        blit_quick_text("BOOSTEROID SETTINGS", menu.x + 20, menu.y + 16);
 
         const char* labels[kQuickRowCount] = {
             "Performance", "Button layout", "Brightness", "Contrast", "Saturation",

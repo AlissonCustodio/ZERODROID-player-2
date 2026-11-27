@@ -1093,7 +1093,7 @@ int main(int argc, char* argv[]) {
         } else if (settingsOpen) {
             const SDL_Rect panel = {160, 124, 1600, 800};
             gui::draw_panel(gfx, panel, 34);
-            gfx.text(ui("CONFIGURACION DE ZERODROID", "ZERODROID SETTINGS"),
+            gfx.text(ui("AJUSTES DE SWITCH BOOSTEROID", "SWITCH BOOSTEROID SETTINGS"),
                      220, 148, gnx::gfx::FontSize::Title, gui::kText);
 
             const int rowX = 200;
@@ -1320,14 +1320,14 @@ int main(int argc, char* argv[]) {
             };
             const LibraryTab tabs[3] = {LibraryTab::All, LibraryTab::Favorites,
                                         LibraryTab::Recent};
-            gui::draw_badge(gfx, 400, 28, "ZL", 48);
+            gui::draw_badge(gfx, 470, 28, "ZL", 48);
             for (int i = 0; i < 3; ++i) {
-                gui::draw_chip(gfx, {480 + i * 200, 26, 190, 52}, tabLabel(tabs[i]),
+                gui::draw_chip(gfx, {550 + i * 200, 26, 190, 52}, tabLabel(tabs[i]),
                                libraryTab == tabs[i]);
             }
-            gui::draw_badge(gfx, 1092, 28, "ZR", 48);
+            gui::draw_badge(gfx, 1162, 28, "ZR", 48);
 
-            const SDL_Rect searchRect = {1240, 26, 430, 52};
+            const SDL_Rect searchRect = {1300, 26, 380, 52};
             gfx.fill_round(searchRect, 26, gnx::gfx::Color{255, 255, 255, 18});
             if (!searchQuery.empty()) {
                 gfx.stroke_round(searchRect, 26, 2, gui::kAccent);
