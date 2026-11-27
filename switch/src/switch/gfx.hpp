@@ -48,6 +48,21 @@ public:
     void end_frame();
 
     void fill(const SDL_Rect& rect, Color color);
+
+    // --- Visual helpers (rounded shapes, gradients) ---
+    void fill_round(const SDL_Rect& rect, int radius, Color color);
+    void stroke_round(const SDL_Rect& rect, int radius, int thickness,
+                      Color color);
+    void fill_circle(int cx, int cy, int radius, Color color);
+    void fill_gradient_v(const SDL_Rect& rect, Color top, Color bottom,
+                         int step = 4);
+    // Paints the area outside a rounded corner (used to round image corners).
+    void mask_corners(const SDL_Rect& rect, int radius, Color color,
+                      bool top = true, bool bottom = true);
+    void shadow(const SDL_Rect& rect, int radius, int spread = 18,
+                int alpha = 90);
+    int text_right(const std::string& utf8, int right, int y, FontSize size,
+                   Color color);
     void frame(const SDL_Rect& rect, Color color, int thickness = 3);
     int text(const std::string& utf8, int x, int y, FontSize size, Color color);
     int text_centered(const std::string& utf8, int cx, int y, FontSize size,

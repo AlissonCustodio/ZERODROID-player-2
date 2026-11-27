@@ -20,6 +20,7 @@
 #include "json.hpp"
 #include "covers.hpp"
 #include "gfx.hpp"
+#include "ui.hpp"
 #include "stream/engine.hpp"
 
 // Render crisp QR Code via software surface to bypass HW rect limits
@@ -320,6 +321,8 @@ void initialize_log() {
         setvbuf(stderr, nullptr, _IOLBF, 0);
     }
 }
+
+namespace gui = gnx::ui;
 
 // ZERODROID-Switch Main Engine with Direct 2D QR Rendering
 int main(int argc, char* argv[]) {
@@ -994,475 +997,511 @@ int main(int argc, char* argv[]) {
 
         // Begin Graphical Frame
         gfx.begin_frame();
+        const Uint32 ticks = SDL_GetTicks();
+        gui::draw_background(gfx);
+        gui::draw_brand_bar(gfx, ZERODROID_VERSION);
 
-        // Draw Header Glass Bar
-        SDL_Rect headerRect = {0, 0, gnx::gfx::kWidth, 100};
-        gfx.fill(headerRect, gnx::gfx::kBar);
+        // Centered message card used by the loading / error / empty screens.
+        const auto drawMessageCard = [&](const std::string& title,
+                                         const std::string& line1,
+                                         const std::string& line2,
+                                         const std::string& line3,
+                                         bool error, bool busy) {
+            const SDL_Rect card = {360, 250, 1200, 560};
+            gui::draw_panel(gfx, card, 32);
+            const int cx = card.x + card.w / 2;
+            if (busy) {
+                gui::draw_spinner(gfx, cx, card.y + 120, 44, ticks);
+            } else {
+                gfx.fill_circle(cx, card.y + 120, 46,
+                                error ? gui::with_alpha(gui::kError, 60)
+                                      : gui::with_alpha(gui::kAccent, 60));
+                gfx.text_centered(error ? "!" : "i", cx, card.y + 90,
+                                  gnx::gfx::FontSize::Title,
+                                  error ? gui::kError : gui::kAccentHi);
+            }
+            gfx.text_centered(gui::fit(gfx, title, card.w - 80,
+                                       gnx::gfx::FontSize::Title),
+                              cx, card.y + 200, gnx::gfx::FontSize::Title,
+                              error ? gui::kError : gui::kText);
+            gfx.text_centered(gui::fit(gfx, line1, card.w - 100,
+                                       gnx::gfx::FontSize::Body),
+                              cx, card.y + 300, gnx::gfx::FontSize::Body,
+                              gui::kText);
+            gfx.text_centered(gui::fit(gfx, line2, card.w - 100),
+                              cx, card.y + 370, gnx::gfx::FontSize::Small,
+                              gui::kTextDim);
+            if (!line3.empty()) {
+                gfx.text_centered(gui::fit(gfx, line3, card.w - 100),
+                                  cx, card.y + 430, gnx::gfx::FontSize::Small,
+                                  gui::kWarn);
+            }
+        };
 
-        // Header Title
-        gfx.text(std::string("ZERODROID - Boosteroid Cloud Gaming (v") + ZERODROID_VERSION + ")", 40, 30, gnx::gfx::FontSize::Title, gnx::gfx::kText);
+        std::vector<gui::Hint> hints;
+        std::string footerRight;
 
         if (!hasSession) {
-            // Main Card (Purple Glass)
-            SDL_Rect cardRect = {160, 150, 1600, 780};
-            gfx.fill(cardRect, gnx::gfx::kSurface);
-            gfx.frame(cardRect, gnx::gfx::kAccent, 2);
+            // QR link screen
+            const SDL_Rect card = {200, 150, 1520, 790};
+            gui::draw_panel(gfx, card, 34);
+            gfx.text(ui("Vincula tu cuenta", "Link your account"), 270, 200,
+                     gnx::gfx::FontSize::Title, gui::kText);
 
-            // Instructions Text
-            gfx.text(ui("Escanea el codigo QR con tu movil",
-                        "Scan the QR code with your phone"),
-                     220, 200, gnx::gfx::FontSize::Title, gnx::gfx::kText);
-            gfx.text(ui("Inicia sesion en Boosteroid y confirma la vinculacion.",
-                        "Sign in to Boosteroid and confirm the connection."),
-                     220, 290, gnx::gfx::FontSize::Body, gnx::gfx::kText);
-            gfx.text(loginStatus, 220, 370, gnx::gfx::FontSize::Body, gnx::gfx::kWarn);
-            gfx.text(ui("El QR se renueva automaticamente. Presiona (Y) para renovarlo ahora.",
-                        "The QR refreshes automatically. Press (Y) to refresh now."),
-                     220, 440, gnx::gfx::FontSize::Body, gnx::gfx::kTextDim);
-
-            // Render Crisp 2D QR Code directly onto Framebuffer
-            draw_qr_code(gfx.renderer(), 1220, 280, 440, authArtifact.qrUrl);
-        } else {
-            if (settingsOpen) {
-                SDL_Rect cardRect = {160, 125, 1600, 840};
-                gfx.fill(cardRect, gnx::gfx::kSurface);
-                gfx.frame(cardRect, gnx::gfx::kChipEdge, 2);
-                gfx.text(ui("CONFIGURACION DE ZERODROID", "ZERODROID SETTINGS"),
-                         220, 155,
-                         gnx::gfx::FontSize::Title, gnx::gfx::kText);
-
-                SDL_Rect distantRow = {205, 205, 1510, 100};
-                gfx.fill(distantRow, selectedSettingsRow == 0
-                    ? gnx::gfx::kSurfaceHi : gnx::gfx::kChip);
-                gfx.frame(distantRow, selectedSettingsRow == 0
-                    ? gnx::gfx::kFocus : gnx::gfx::kChipEdge,
-                    selectedSettingsRow == 0 ? 3 : 1);
-                gfx.text(ui("Permitir conexion a regiones lejanas",
-                            "Allow connections to distant regions"),
-                         245, 218, gnx::gfx::FontSize::Body, gnx::gfx::kText);
-                gfx.text(ui("Ofrece mas maquinas, con posible aumento de latencia.",
-                            "Finds more machines, potentially with higher latency."),
-                         245, 266, gnx::gfx::FontSize::Small,
-                         gnx::gfx::kTextDim);
-                SDL_Rect toggleTrack = {1550, 232, 100, 46};
-                gfx.fill(toggleTrack, serverSettings.allowDistantRegions
-                    ? gnx::gfx::Color{16, 150, 95}
-                    : gnx::gfx::Color{70, 74, 88});
-                SDL_Rect toggleKnob = {
-                    serverSettings.allowDistantRegions ? 1608 : 1556,
-                    238, 34, 34};
-                gfx.fill(toggleKnob, gnx::gfx::kText);
-
-                SDL_Rect controllerRow = {205, 320, 1510, 100};
-                gfx.fill(controllerRow, selectedSettingsRow == 1
-                    ? gnx::gfx::kSurfaceHi : gnx::gfx::kChip);
-                gfx.frame(controllerRow, selectedSettingsRow == 1
-                    ? gnx::gfx::kFocus : gnx::gfx::kChipEdge,
-                    selectedSettingsRow == 1 ? 3 : 1);
-                gfx.text(ui("Disposicion de botones A / B / X / Y",
-                            "A / B / X / Y button layout"),
-                         245, 333,
-                         gnx::gfx::FontSize::Body, gnx::gfx::kText);
-                gfx.text(serverSettings.xboxFaceLayout
-                             ? ui("Xbox: coincide con la posicion fisica del mando Xbox.",
-                                  "Xbox: matches the physical Xbox controller layout.")
-                             : ui("Nintendo: conserva las letras impresas en la Switch.",
-                                  "Nintendo: keeps the letters printed on the Switch."),
-                         245, 381,
-                         gnx::gfx::FontSize::Small, gnx::gfx::kTextDim);
-                SDL_Rect layoutChip = {1390, 340, 260, 60};
-                gfx.fill(layoutChip, serverSettings.xboxFaceLayout
-                    ? gnx::gfx::Color{16, 110, 80} : gnx::gfx::kBar);
-                gfx.frame(layoutChip, gnx::gfx::kFocus, 2);
-                gfx.text_centered(serverSettings.xboxFaceLayout ? "XBOX" : "NINTENDO",
-                                  layoutChip.x + layoutChip.w / 2,
-                                  layoutChip.y + 16,
-                                  gnx::gfx::FontSize::Small,
-                                  gnx::gfx::kText);
-
-                SDL_Rect locationRow = {205, 435, 1510, 155};
-                gfx.fill(locationRow, selectedSettingsRow == 2
-                    ? gnx::gfx::kSurfaceHi : gnx::gfx::kChip);
-                gfx.frame(locationRow, selectedSettingsRow == 2
-                    ? gnx::gfx::kFocus : gnx::gfx::kChipEdge,
-                    selectedSettingsRow == 2 ? 3 : 1);
-                gfx.text(ui("Ubicacion de servidor preferida",
-                            "Preferred server location"),
-                         245, 446,
-                         gnx::gfx::FontSize::Body, gnx::gfx::kText);
-                gfx.text(ui("Se aplicara en el proximo inicio del juego.",
-                            "Applies the next time a game starts."),
-                         245, 488,
-                         gnx::gfx::FontSize::Small, gnx::gfx::kTextDim);
-                gfx.text(ui("(Y) ACTUALIZAR", "(Y) REFRESH"), 1425, 449,
-                         gnx::gfx::FontSize::Small, gnx::gfx::kFocus);
-
-                SDL_Rect locationSelect = {245, 520, 650, 55};
-                gfx.fill(locationSelect, gnx::gfx::kBar);
-                gfx.frame(locationSelect, gnx::gfx::kChipEdge, 2);
-                std::string locationLabel = ui("Automatico (recomendado)",
-                                               "Automatic (recommended)");
-                if (selectedLocation > 0 &&
-                    selectedLocation <= serverLocations.size()) {
-                    const auto& location = serverLocations[selectedLocation - 1];
-                    locationLabel = location.title;
-                    if (!location.country.empty()) {
-                        locationLabel += " (" + location.country + ")";
-                    }
-                }
-                gfx.text("<", 275, 526, gnx::gfx::FontSize::Body,
-                         gnx::gfx::kFocus);
-                gfx.text(fit_text(gfx, locationLabel, 500), 335, 526,
-                         gnx::gfx::FontSize::Body, gnx::gfx::kText);
-                gfx.text(">", 845, 526, gnx::gfx::FontSize::Body,
-                         gnx::gfx::kFocus);
-
-                SDL_Rect languageRow = {205, 605, 1510, 100};
-                gfx.fill(languageRow, selectedSettingsRow == 3
-                    ? gnx::gfx::kSurfaceHi : gnx::gfx::kChip);
-                gfx.frame(languageRow, selectedSettingsRow == 3
-                    ? gnx::gfx::kFocus : gnx::gfx::kChipEdge,
-                    selectedSettingsRow == 3 ? 3 : 1);
-                gfx.text(ui("Idioma de la interfaz", "Interface language"),
-                         245, 618, gnx::gfx::FontSize::Body, gnx::gfx::kText);
-                gfx.text(ui("Cambia inmediatamente y se guarda para el proximo inicio.",
-                            "Changes immediately and is saved for the next launch."),
-                         245, 666, gnx::gfx::FontSize::Small,
-                         gnx::gfx::kTextDim);
-                SDL_Rect languageChip = {1390, 625, 260, 60};
-                gfx.fill(languageChip, gnx::gfx::kBar);
-                gfx.frame(languageChip, gnx::gfx::kFocus, 2);
-                gfx.text_centered(serverSettings.language == 1
-                                      ? "ENGLISH" : "ESPANOL",
-                                  languageChip.x + languageChip.w / 2,
-                                  languageChip.y + 16,
-                                  gnx::gfx::FontSize::Small,
-                                  gnx::gfx::kText);
-
-                SDL_Rect logoutRow = {205, 720, 1510, 90};
-                gfx.fill(logoutRow, selectedSettingsRow == 4
-                    ? gnx::gfx::Color{72, 32, 48} : gnx::gfx::kChip);
-                gfx.frame(logoutRow, selectedSettingsRow == 4
-                    ? gnx::gfx::kError : gnx::gfx::kChipEdge,
-                    selectedSettingsRow == 4 ? 3 : 1);
-                gfx.text(ui("Cerrar sesion", "Sign out"), 245, 733,
-                         gnx::gfx::FontSize::Body, gnx::gfx::kText);
-                gfx.text(ui("Tus favoritos y recientes permanecen guardados en la consola.",
-                            "Favorites and recent games remain saved on this console."),
-                         245, 778, gnx::gfx::FontSize::Small,
-                         gnx::gfx::kTextDim);
-                gfx.text("(A)", 1570, 742, gnx::gfx::FontSize::Body,
-                         gnx::gfx::kError);
-
-                if (serverConfigInFlight) {
-                    gfx.text(ui("Cargando ubicaciones oficiales de Boosteroid...",
-                                "Loading official Boosteroid locations..."),
-                             220, 850, gnx::gfx::FontSize::Small,
-                             gnx::gfx::kWarn);
-                } else if (serverSaveInFlight) {
-                    gfx.text(ui("Guardando en tu cuenta de Boosteroid...",
-                                "Saving to your Boosteroid account..."),
-                             220, 850, gnx::gfx::FontSize::Small,
-                             gnx::gfx::kWarn);
-                } else if (!serverConfigError.empty()) {
-                    gfx.text(fit_text(gfx, serverConfigError, 1450), 220, 850,
-                             gnx::gfx::FontSize::Small, gnx::gfx::kError);
-                } else {
-                    gfx.text(ui("Izquierda/derecha cambia; (A) selecciona o guarda.",
-                                "Left/right changes; (A) selects or saves."),
-                             220, 850, gnx::gfx::FontSize::Small,
-                             gnx::gfx::kTextDim);
-                }
-            } else if (launchPanel) {
-                SDL_Rect cardRect = {250, 190, 1420, 660};
-                gfx.fill(cardRect, gnx::gfx::kSurface);
-                const bool failed =
-                    stream->state() == gnx::stream::EngineState::Failed;
-                gfx.frame(cardRect, failed ? gnx::gfx::kError
-                                           : gnx::gfx::kFocus, 3);
-                gfx.text(failed ? ui("No se pudo iniciar el juego",
-                                     "Could not start the game")
-                                : ui("Iniciando streaming",
-                                     "Starting stream"),
-                         330, 255, gnx::gfx::FontSize::Title,
-                         failed ? gnx::gfx::kError : gnx::gfx::kFocus);
-                gfx.text(fit_text(gfx, launchingTitle, 1240,
+            const std::string steps[3] = {
+                ui("Escanea el QR con tu movil", "Scan the QR with your phone"),
+                ui("Inicia sesion en Boosteroid", "Sign in to Boosteroid"),
+                ui("Confirma la vinculacion", "Confirm the connection"),
+            };
+            for (int i = 0; i < 3; ++i) {
+                const int y = 330 + i * 110;
+                gfx.fill_circle(300, y + 24, 30, gui::kAccent);
+                gfx.text_centered(std::to_string(i + 1), 300, y + 4,
+                                  gnx::gfx::FontSize::Body,
+                                  gnx::gfx::Color{22, 12, 4});
+                gfx.text(gui::fit(gfx, steps[i], 650,
                                   gnx::gfx::FontSize::Body),
-                         330, 355, gnx::gfx::FontSize::Body,
-                         gnx::gfx::kText);
-                const std::string streamStatus = failed
-                    ? stream->error()
-                    : stream->status();
-                gfx.text(fit_text(gfx, streamStatus, 1240,
-                                  gnx::gfx::FontSize::Body),
-                         330, 465, gnx::gfx::FontSize::Body,
-                         failed ? gnx::gfx::kError : gnx::gfx::kWarn);
-                const std::string route = std::string(ui("Servidor: ", "Server: ")) +
-                    serverSettings.preferredLocationLabel +
-                    (serverSettings.allowDistantRegions
-                        ? ui(" | regiones lejanas permitidas",
-                             " | distant regions allowed")
-                        : ui(" | solo mi region", " | my region only"));
-                gfx.text(fit_text(gfx, route, 1240), 330, 570,
-                         gnx::gfx::FontSize::Small, gnx::gfx::kTextDim);
-                gfx.text(ui("La asignacion de una maquina puede tardar varios minutos.",
-                            "Machine assignment may take several minutes."),
-                         330, 650, gnx::gfx::FontSize::Small,
-                         gnx::gfx::kTextDim);
-                gfx.text(ui("(B) Cancelar / volver a la biblioteca",
-                            "(B) Cancel / return to library"), 330, 745,
-                         gnx::gfx::FontSize::Body, gnx::gfx::kText);
-            } else if (libraryInFlight || !libraryReady) {
-                SDL_Rect cardRect = {160, 150, 1600, 780};
-                gfx.fill(cardRect, gnx::gfx::kSurface);
-                gfx.frame(cardRect, gnx::gfx::kFocus, 2);
+                         360, y + 6, gnx::gfx::FontSize::Body, gui::kText);
+            }
 
-                const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    now.time_since_epoch()).count();
-                const int dotCount = static_cast<int>((elapsed / 450) % 4);
-                gfx.text(ui("Sesion iniciada correctamente",
-                            "Signed in successfully"), 220, 220,
-                         gnx::gfx::FontSize::Title, gnx::gfx::kFocus);
-                gfx.text(std::string(ui("Cargando tu biblioteca",
-                                        "Loading your library")) +
-                             std::string(dotCount, '.'), 220, 310,
-                         gnx::gfx::FontSize::Body, gnx::gfx::kText);
-                gfx.text(ui("Consultando tus juegos sin bloquear la interfaz.",
-                            "Fetching your games without freezing the interface."),
-                         220, 390,
-                         gnx::gfx::FontSize::Body, gnx::gfx::kTextDim);
-                if (!libraryNotice.empty()) {
-                    gfx.text(fit_text(gfx, libraryNotice, 1450), 220, 470,
-                             gnx::gfx::FontSize::Small, gnx::gfx::kWarn);
-                }
-            } else if (!libraryOk) {
-                SDL_Rect cardRect = {160, 150, 1600, 780};
-                gfx.fill(cardRect, gnx::gfx::kSurface);
-                gfx.frame(cardRect, gnx::gfx::kError, 3);
-                gfx.text(ui("No se pudo cargar la biblioteca",
-                            "Could not load the library"), 220, 220,
-                         gnx::gfx::FontSize::Title, gnx::gfx::kError);
-                gfx.text(fit_text(gfx, libraryError, 1450,
-                                  gnx::gfx::FontSize::Body),
-                         220, 320, gnx::gfx::FontSize::Body, gnx::gfx::kText);
-                gfx.text(ui("Presiona (Y) para reintentar o entra en Settings para cerrar sesion.",
-                            "Press (Y) to retry or open Settings to sign out."),
-                         220, 420, gnx::gfx::FontSize::Body, gnx::gfx::kTextDim);
-            } else if (libraryGames.empty()) {
-                SDL_Rect cardRect = {160, 150, 1600, 780};
-                gfx.fill(cardRect, gnx::gfx::kSurface);
-                gfx.frame(cardRect, gnx::gfx::kFocus, 2);
-                gfx.text(ui("Tu biblioteca esta conectada",
-                            "Your library is connected"), 220, 220,
-                         gnx::gfx::FontSize::Title, gnx::gfx::kFocus);
-                gfx.text(ui("Boosteroid no devolvio juegos instalados en esta cuenta.",
-                            "Boosteroid returned no installed games for this account."),
-                         220, 320, gnx::gfx::FontSize::Body, gnx::gfx::kText);
-                gfx.text(ui("Agrega juegos a Mi biblioteca y presiona R3 para recargar.",
-                            "Add games to My Library and press R3 to refresh."),
-                         220, 400, gnx::gfx::FontSize::Body, gnx::gfx::kTextDim);
-            } else {
-                constexpr int kColumns = 5;
-                constexpr int kRows = 2;
-                constexpr int kPageSize = kColumns * kRows;
-                constexpr int kCardWidth = 288;
-                constexpr int kCardHeight = 305;
-                constexpr int kGapX = 20;
-                constexpr int kGapY = 20;
-                constexpr int kGridX = 200;
-                constexpr int kGridY = 280;
+            if (!loginStatus.empty()) {
+                const SDL_Rect statusPill = {270, 690, 740, 60};
+                gfx.fill_round(statusPill, 30,
+                               gui::with_alpha(gui::kWarn, 28));
+                gfx.text(gui::fit(gfx, loginStatus, statusPill.w - 50),
+                         statusPill.x + 26, statusPill.y + 14,
+                         gnx::gfx::FontSize::Small, gui::kWarn);
+            }
+            const int bx = 270;
+            const int bw = gui::draw_badge(gfx, bx, 790, "Y", 44);
+            gfx.text(ui("Renovar QR ahora (se renueva solo)",
+                        "Refresh QR now (it also refreshes itself)"),
+                     bx + bw + 14, 797, gnx::gfx::FontSize::Small,
+                     gui::kTextDim);
 
-                const std::string owner = libraryUser.nickname.empty()
-                    ? ui("Mi biblioteca", "My library")
-                    : std::string(ui("Biblioteca de ", "Library of ")) +
-                          libraryUser.nickname;
-                gfx.text(owner, 180, 112, gnx::gfx::FontSize::Title,
-                         gnx::gfx::kText);
-                gfx.text(std::to_string(visibleGames.size()) + " / " +
-                             std::to_string(libraryGames.size()) + " " +
-                             ui("juegos", "games"),
-                         1440, 118,
-                         gnx::gfx::FontSize::Body, gnx::gfx::kFocus);
+            const SDL_Rect plate = {1090, 230, 560, 560};
+            gfx.shadow(plate, 30, 22, 120);
+            gfx.fill_round(plate, 30, gnx::gfx::Color{255, 255, 255, 255});
+            draw_qr_code(gfx.renderer(), plate.x + 40, plate.y + 40, 480,
+                         authArtifact.qrUrl);
+            gfx.text_centered(ui("Boosteroid > Dispositivos", "Boosteroid > Devices"),
+                              plate.x + plate.w / 2, plate.y + plate.h + 20,
+                              gnx::gfx::FontSize::Small, gui::kFaint);
 
-                const auto drawTab = [&](LibraryTab tab, int x,
-                                         const std::string& label) {
-                    SDL_Rect tabRect = {x, 160, 215, 48};
-                    const bool active = libraryTab == tab;
-                    gfx.fill(tabRect, active ? gnx::gfx::kSurfaceHi
-                                             : gnx::gfx::kChip);
-                    gfx.frame(tabRect, active ? gnx::gfx::kFocus
-                                              : gnx::gfx::kChipEdge,
-                              active ? 3 : 1);
-                    gfx.text_centered(label, tabRect.x + tabRect.w / 2,
-                                      tabRect.y + 10,
-                                      gnx::gfx::FontSize::Small,
-                                      active ? gnx::gfx::kText
-                                             : gnx::gfx::kTextDim);
-                };
-                drawTab(LibraryTab::All, 180, ui("TODOS", "ALL"));
-                drawTab(LibraryTab::Favorites, 410,
-                        ui("FAVORITOS", "FAVORITES"));
-                drawTab(LibraryTab::Recent, 640,
-                        ui("RECIENTES", "RECENT"));
+            hints = {{"Y", ui("Renovar QR", "Refresh QR")},
+                     {"+", ui("Salir al menu", "Exit to HOME")}};
+        } else if (settingsOpen) {
+            const SDL_Rect panel = {160, 124, 1600, 800};
+            gui::draw_panel(gfx, panel, 34);
+            gfx.text(ui("CONFIGURACION DE ZERODROID", "ZERODROID SETTINGS"),
+                     220, 148, gnx::gfx::FontSize::Title, gui::kText);
 
-                SDL_Rect searchRect = {900, 160, 840, 48};
-                gfx.fill(searchRect, gnx::gfx::kBar);
-                gfx.frame(searchRect, searchQuery.empty()
-                    ? gnx::gfx::kChipEdge : gnx::gfx::kFocus, 2);
-                const std::string searchLabel = searchQuery.empty()
-                    ? ui("(Y) Buscar juegos", "(Y) Search games")
-                    : std::string(ui("Busqueda: ", "Search: ")) + searchQuery;
-                gfx.text(fit_text(gfx, searchLabel, searchRect.w - 35),
-                         searchRect.x + 18, searchRect.y + 10,
-                         gnx::gfx::FontSize::Small,
-                         searchQuery.empty() ? gnx::gfx::kTextDim
-                                             : gnx::gfx::kText);
+            const int rowX = 200;
+            const int rowW = 1520;
+            const int rightEdge = rowX + rowW - 40;
 
-                gfx.text(ui("ZL/ZR: pestana   L/R: pagina   A: jugar   X: favorito   R3: recargar",
-                            "ZL/ZR: tab   L/R: page   A: play   X: favorite   R3: refresh"),
-                         180, 225, gnx::gfx::FontSize::Small,
-                         gnx::gfx::kTextDim);
+            const SDL_Rect distantRow = {rowX, 232, rowW, 100};
+            gui::draw_row(gfx, distantRow, selectedSettingsRow == 0);
+            gfx.text(ui("Permitir conexion a regiones lejanas",
+                        "Allow connections to distant regions"),
+                     distantRow.x + 36, distantRow.y + 14,
+                     gnx::gfx::FontSize::Body, gui::kText);
+            gfx.text(ui("Ofrece mas maquinas, con posible aumento de latencia.",
+                        "Finds more machines, potentially with higher latency."),
+                     distantRow.x + 36, distantRow.y + 58,
+                     gnx::gfx::FontSize::Small, gui::kTextDim);
+            gui::draw_toggle(gfx, rightEdge - 96, distantRow.y + 26,
+                             serverSettings.allowDistantRegions);
 
-                if (visibleGames.empty()) {
-                    SDL_Rect emptyRect = {300, 350, 1320, 350};
-                    gfx.fill(emptyRect, gnx::gfx::kSurface);
-                    gfx.frame(emptyRect, gnx::gfx::kChipEdge, 2);
-                    std::string emptyTitle;
-                    std::string emptyHelp;
-                    if (!searchQuery.empty()) {
-                        emptyTitle = ui("No encontramos juegos con esa busqueda",
-                                        "No games matched your search");
-                        emptyHelp = ui("Presiona (Y) y borra el texto para mostrar todo.",
-                                       "Press (Y) and clear the text to show everything.");
-                    } else if (libraryTab == LibraryTab::Favorites) {
-                        emptyTitle = ui("Todavia no tienes favoritos",
-                                        "You do not have favorites yet");
-                        emptyHelp = ui("En Todos o Recientes, presiona (X) sobre un juego.",
-                                       "In All or Recent, press (X) on a game.");
-                    } else {
-                        emptyTitle = ui("Todavia no hay juegos recientes",
-                                        "There are no recent games yet");
-                        emptyHelp = ui("Los juegos apareceran aqui cuando los inicies.",
-                                       "Games appear here after you launch them.");
-                    }
-                    gfx.text_centered(emptyTitle,
-                                      emptyRect.x + emptyRect.w / 2,
-                                      emptyRect.y + 105,
-                                      gnx::gfx::FontSize::Title,
-                                      gnx::gfx::kText);
-                    gfx.text_centered(emptyHelp,
-                                      emptyRect.x + emptyRect.w / 2,
-                                      emptyRect.y + 215,
-                                      gnx::gfx::FontSize::Body,
-                                      gnx::gfx::kTextDim);
-                } else {
-                    const std::size_t pageStart =
-                        (selectedGame / static_cast<std::size_t>(kPageSize)) *
-                        kPageSize;
-                    const std::size_t pageEnd = std::min(
-                        visibleGames.size(),
-                        pageStart + static_cast<std::size_t>(kPageSize));
-                    for (std::size_t index = pageStart; index < pageEnd; ++index) {
-                        const int slot = static_cast<int>(index - pageStart);
-                        const int column = slot % kColumns;
-                        const int row = slot / kColumns;
-                        SDL_Rect card = {
-                            kGridX + column * (kCardWidth + kGapX),
-                            kGridY + row * (kCardHeight + kGapY),
-                            kCardWidth,
-                            kCardHeight,
-                        };
-                        const bool selected = index == selectedGame;
-                        gfx.fill(card, selected ? gnx::gfx::kSurfaceHi
-                                                : gnx::gfx::kSurface);
-                        gfx.frame(card, selected ? gnx::gfx::kFocus
-                                                 : gnx::gfx::kChipEdge,
-                                  selected ? 4 : 2);
+            const SDL_Rect controllerRow = {rowX, 346, rowW, 100};
+            gui::draw_row(gfx, controllerRow, selectedSettingsRow == 1);
+            gfx.text(ui("Disposicion de botones A / B / X / Y",
+                        "A / B / X / Y button layout"),
+                     controllerRow.x + 36, controllerRow.y + 14,
+                     gnx::gfx::FontSize::Body, gui::kText);
+            gfx.text(serverSettings.xboxFaceLayout
+                         ? ui("Xbox: coincide con la posicion fisica del mando Xbox.",
+                              "Xbox: matches the physical Xbox controller layout.")
+                         : ui("Nintendo: conserva las letras impresas en la Switch.",
+                              "Nintendo: keeps the letters printed on the Switch."),
+                     controllerRow.x + 36, controllerRow.y + 58,
+                     gnx::gfx::FontSize::Small, gui::kTextDim);
+            gui::draw_chip(gfx,
+                           {rightEdge - 260, controllerRow.y + 24, 260, 52},
+                           serverSettings.xboxFaceLayout ? "XBOX" : "NINTENDO",
+                           true);
 
-                        const ZERODROID::GameItem& game =
-                            libraryGames[visibleGames[index]];
-                        const std::string& coverUrl = game.posterUrl.empty()
-                            ? game.bannerUrl
-                            : game.posterUrl;
-                        const std::string coverKey = std::to_string(game.id);
-                        SDL_Rect coverRect = {card.x + 8, card.y + 8,
-                                              card.w - 16, 190};
-                        SDL_Texture* cover = covers->get(coverKey, coverUrl);
-                        if (cover) {
-                            draw_cover_texture(gfx.renderer(), cover, coverRect);
-                        } else {
-                            gfx.fill(coverRect, gnx::gfx::kChip);
-                            const bool unavailable = coverUrl.empty() ||
-                                                     covers->has_result(coverKey);
-                            gfx.text_centered(
-                                unavailable ? ui("Sin caratula", "No cover")
-                                            : ui("Cargando imagen", "Loading image"),
-                                coverRect.x + coverRect.w / 2,
-                                coverRect.y + 70,
-                                gnx::gfx::FontSize::Small,
-                                gnx::gfx::kFaint);
-                        }
+            const SDL_Rect locationRow = {rowX, 460, rowW, 170};
+            gui::draw_row(gfx, locationRow, selectedSettingsRow == 2);
+            gfx.text(ui("Ubicacion de servidor preferida",
+                        "Preferred server location"),
+                     locationRow.x + 36, locationRow.y + 14,
+                     gnx::gfx::FontSize::Body, gui::kText);
+            gfx.text(ui("Se aplicara en el proximo inicio del juego.",
+                        "Applies the next time a game starts."),
+                     locationRow.x + 36, locationRow.y + 58,
+                     gnx::gfx::FontSize::Small, gui::kTextDim);
+            {
+                const int yw = gui::badge_width(gfx, "Y", 40);
+                const int labelW = gfx.text_width(ui("ACTUALIZAR", "REFRESH"),
+                                                  gnx::gfx::FontSize::Small);
+                const int startX = rightEdge - (yw + 12 + labelW);
+                gui::draw_badge(gfx, startX, locationRow.y + 14, "Y", 40);
+                gfx.text(ui("ACTUALIZAR", "REFRESH"), startX + yw + 12,
+                         locationRow.y + 19, gnx::gfx::FontSize::Small,
+                         gui::kTextDim);
+            }
 
-                        if (contains_game_id(serverSettings.favoriteGameIds,
-                                             game.id)) {
-                            SDL_Rect favoriteChip = {
-                                card.x + card.w - 74, card.y + 16, 58, 38};
-                            gfx.fill(favoriteChip, gnx::gfx::Color{104, 67, 145});
-                            gfx.frame(favoriteChip, gnx::gfx::kFocus, 1);
-                            gfx.text_centered("FAV",
-                                              favoriteChip.x + favoriteChip.w / 2,
-                                              favoriteChip.y + 7,
-                                              gnx::gfx::FontSize::Small,
-                                              gnx::gfx::kText);
-                        }
-
-                        gfx.text(fit_text(gfx, game.title, card.w - 22),
-                                 card.x + 11, card.y + 208,
-                                 gnx::gfx::FontSize::Small,
-                                 gnx::gfx::kText);
-                        std::string platform = game.store.empty()
-                            ? game.platform : game.store;
-                        if (platform.empty()) platform = "Boosteroid Cloud";
-                        gfx.text(fit_text(gfx, platform, card.w - 22),
-                                 card.x + 11, card.y + 258,
-                                 gnx::gfx::FontSize::Small,
-                                 selected ? gnx::gfx::kFocus
-                                          : gnx::gfx::kTextDim);
-                    }
-
-                    const std::size_t page = selectedGame / kPageSize + 1;
-                    const std::size_t pages =
-                        (visibleGames.size() + kPageSize - 1) / kPageSize;
-                    gfx.text(std::string(ui("Pagina ", "Page ")) +
-                                 std::to_string(page) + " " + ui("de", "of") +
-                                 " " + std::to_string(pages),
-                             180, 940, gnx::gfx::FontSize::Small,
-                             gnx::gfx::kTextDim);
-                }
-
-                if (!libraryNotice.empty()) {
-                    gfx.text(fit_text(gfx, libraryNotice, 1180), 560, 940,
-                             gnx::gfx::FontSize::Small, gnx::gfx::kWarn);
+            const SDL_Rect locationSelect = {locationRow.x + 36,
+                                             locationRow.y + 98, 760, 56};
+            gfx.fill_round(locationSelect, 28, gnx::gfx::Color{12, 16, 28, 255});
+            gfx.stroke_round(locationSelect, 28, 1, gui::kPanelLine);
+            std::string locationLabel = ui("Automatico (recomendado)",
+                                           "Automatic (recommended)");
+            if (selectedLocation > 0 &&
+                selectedLocation <= serverLocations.size()) {
+                const auto& location = serverLocations[selectedLocation - 1];
+                locationLabel = location.title;
+                if (!location.country.empty()) {
+                    locationLabel += " (" + location.country + ")";
                 }
             }
+            gfx.text("<", locationSelect.x + 28, locationSelect.y + 8,
+                     gnx::gfx::FontSize::Body, gui::kAccent);
+            gfx.text_centered(gui::fit(gfx, locationLabel, 580,
+                                       gnx::gfx::FontSize::Body),
+                              locationSelect.x + locationSelect.w / 2,
+                              locationSelect.y + 8,
+                              gnx::gfx::FontSize::Body, gui::kText);
+            gfx.text(">", locationSelect.x + locationSelect.w - 52,
+                     locationSelect.y + 8, gnx::gfx::FontSize::Body,
+                     gui::kAccent);
+
+            const SDL_Rect languageRow = {rowX, 644, rowW, 100};
+            gui::draw_row(gfx, languageRow, selectedSettingsRow == 3);
+            gfx.text(ui("Idioma de la interfaz", "Interface language"),
+                     languageRow.x + 36, languageRow.y + 14,
+                     gnx::gfx::FontSize::Body, gui::kText);
+            gfx.text(ui("Cambia inmediatamente y se guarda para el proximo inicio.",
+                        "Changes immediately and is saved for the next launch."),
+                     languageRow.x + 36, languageRow.y + 58,
+                     gnx::gfx::FontSize::Small, gui::kTextDim);
+            gui::draw_chip(gfx,
+                           {rightEdge - 260, languageRow.y + 24, 260, 52},
+                           serverSettings.language == 1 ? "ENGLISH" : "ESPANOL",
+                           true);
+
+            const SDL_Rect logoutRow = {rowX, 758, rowW, 90};
+            gui::draw_row(gfx, logoutRow, selectedSettingsRow == 4,
+                          gui::kError,
+                          selectedSettingsRow == 4 ? gui::kErrorDeep
+                                                   : gnx::gfx::Color{0, 0, 0, 0});
+            gfx.text(ui("Cerrar sesion", "Sign out"), logoutRow.x + 36,
+                     logoutRow.y + 10, gnx::gfx::FontSize::Body, gui::kText);
+            gfx.text(ui("Tus favoritos y recientes permanecen guardados en la consola.",
+                        "Favorites and recent games remain saved on this console."),
+                     logoutRow.x + 36, logoutRow.y + 52,
+                     gnx::gfx::FontSize::Small, gui::kTextDim);
+            gui::draw_badge(gfx, rightEdge - 44, logoutRow.y + 23, "A", 44,
+                            gui::with_alpha(gui::kError, 70), gui::kText);
+
+            if (serverConfigInFlight) {
+                gfx.text(ui("Cargando ubicaciones oficiales de Boosteroid...",
+                            "Loading official Boosteroid locations..."),
+                         220, 868, gnx::gfx::FontSize::Small, gui::kWarn);
+            } else if (serverSaveInFlight) {
+                gfx.text(ui("Guardando en tu cuenta de Boosteroid...",
+                            "Saving to your Boosteroid account..."),
+                         220, 868, gnx::gfx::FontSize::Small, gui::kWarn);
+            } else if (!serverConfigError.empty()) {
+                gfx.text(gui::fit(gfx, serverConfigError, 1450), 220, 868,
+                         gnx::gfx::FontSize::Small, gui::kError);
+            }
+
+            hints = {{"D-PAD", ui("Opcion / cambiar", "Option / change")},
+                     {"A", ui("Elegir", "Select")},
+                     {"B", ui("Volver", "Back")}};
+        } else if (launchPanel) {
+            const bool failed =
+                stream->state() == gnx::stream::EngineState::Failed;
+            const SDL_Rect panel = {330, 190, 1260, 700};
+            gui::draw_panel(gfx, panel, 36,
+                            gui::kPanel,
+                            failed ? gui::kError : gui::kPanelLine);
+            gfx.text(failed ? ui("No se pudo iniciar el juego",
+                                 "Could not start the game")
+                            : ui("Iniciando streaming", "Starting stream"),
+                     400, 240, gnx::gfx::FontSize::Title,
+                     failed ? gui::kError : gui::kText);
+            if (failed) {
+                gfx.fill_circle(1470, 275, 44, gui::with_alpha(gui::kError, 70));
+                gfx.text_centered("!", 1470, 245, gnx::gfx::FontSize::Title,
+                                  gui::kError);
+            } else {
+                gui::draw_spinner(gfx, 1470, 275, 40, ticks);
+            }
+            gfx.text(gui::fit(gfx, launchingTitle, 1000,
+                              gnx::gfx::FontSize::Body),
+                     400, 350, gnx::gfx::FontSize::Body, gui::kAccentHi);
+            const std::string streamStatus = failed ? stream->error()
+                                                    : stream->status();
+            gfx.text(gui::fit(gfx, streamStatus, 1120,
+                              gnx::gfx::FontSize::Body),
+                     400, 420, gnx::gfx::FontSize::Body,
+                     failed ? gui::kError : gui::kWarn);
+            if (!failed) {
+                gui::draw_progress_sweep(gfx, {400, 500, 1120, 10}, ticks);
+            }
+            const std::string route = std::string(ui("Servidor: ", "Server: ")) +
+                serverSettings.preferredLocationLabel +
+                (serverSettings.allowDistantRegions
+                    ? ui(" | regiones lejanas permitidas",
+                         " | distant regions allowed")
+                    : ui(" | solo mi region", " | my region only"));
+            gfx.text(gui::fit(gfx, route, 1120), 400, 560,
+                     gnx::gfx::FontSize::Small, gui::kTextDim);
+            gfx.text(ui("La asignacion de una maquina puede tardar varios minutos.",
+                        "Machine assignment may take several minutes."),
+                     400, 610, gnx::gfx::FontSize::Small, gui::kTextDim);
+            gui::draw_button(gfx, {400, 724, 470, 80},
+                             ui("Cancelar", "Cancel"), "B",
+                             gnx::gfx::Color{62, 72, 108, 255});
+
+            hints = {{"B", ui("Cancelar inicio", "Cancel launch")},
+                     {"+", ui("Salir", "Exit")}};
+        } else if (libraryInFlight || !libraryReady) {
+            drawMessageCard(
+                ui("Sesion iniciada correctamente", "Signed in successfully"),
+                std::string(ui("Cargando tu biblioteca", "Loading your library")) +
+                    std::string(static_cast<int>((ticks / 450) % 4), '.'),
+                ui("Consultando tus juegos sin bloquear la interfaz.",
+                   "Fetching your games without freezing the interface."),
+                libraryNotice, false, true);
+            hints = {{"+", ui("Salir", "Exit")}};
+        } else if (!libraryOk) {
+            drawMessageCard(
+                ui("No se pudo cargar la biblioteca",
+                   "Could not load the library"),
+                libraryError,
+                ui("Presiona Y para reintentar o abre Ajustes para cerrar sesion.",
+                   "Press Y to retry or open Settings to sign out."),
+                "", true, false);
+            hints = {{"Y", ui("Reintentar", "Retry")},
+                     {"-", ui("Ajustes", "Settings")},
+                     {"+", ui("Salir", "Exit")}};
+        } else if (libraryGames.empty()) {
+            drawMessageCard(
+                ui("Tu biblioteca esta conectada", "Your library is connected"),
+                ui("Boosteroid no devolvio juegos instalados en esta cuenta.",
+                   "Boosteroid returned no installed games for this account."),
+                ui("Agrega juegos a Mi biblioteca y presiona R3 para recargar.",
+                   "Add games to My Library and press R3 to refresh."),
+                "", false, false);
+            hints = {{"R3", ui("Recargar", "Refresh")},
+                     {"-", ui("Ajustes", "Settings")},
+                     {"+", ui("Salir", "Exit")}};
+        } else {
+            constexpr int kColumns = 5;
+            constexpr int kRows = 2;
+            constexpr int kPageSize = kColumns * kRows;
+            constexpr int kCardWidth = 332;
+            constexpr int kCardHeight = 272;
+            constexpr int kGapX = 24;
+            constexpr int kGapY = 24;
+            constexpr int kGridX = 82;
+            constexpr int kGridY = 188;
+
+            // --- Top bar: tabs, search, profile ---
+            const auto tabLabel = [&](LibraryTab tab) -> std::string {
+                if (tab == LibraryTab::All) return ui("TODOS", "ALL");
+                if (tab == LibraryTab::Favorites)
+                    return ui("FAVORITOS", "FAVORITES");
+                return ui("RECIENTES", "RECENT");
+            };
+            const LibraryTab tabs[3] = {LibraryTab::All, LibraryTab::Favorites,
+                                        LibraryTab::Recent};
+            gui::draw_badge(gfx, 400, 28, "ZL", 48);
+            for (int i = 0; i < 3; ++i) {
+                gui::draw_chip(gfx, {480 + i * 200, 26, 190, 52}, tabLabel(tabs[i]),
+                               libraryTab == tabs[i]);
+            }
+            gui::draw_badge(gfx, 1092, 28, "ZR", 48);
+
+            const SDL_Rect searchRect = {1240, 26, 430, 52};
+            gfx.fill_round(searchRect, 26, gnx::gfx::Color{255, 255, 255, 18});
+            if (!searchQuery.empty()) {
+                gfx.stroke_round(searchRect, 26, 2, gui::kAccent);
+            }
+            gui::draw_badge(gfx, searchRect.x + 6, searchRect.y + 6, "Y", 40);
+            const std::string searchLabel = searchQuery.empty()
+                ? ui("Buscar juegos", "Search games")
+                : searchQuery;
+            gfx.text(gui::fit(gfx, searchLabel, searchRect.w - 80),
+                     searchRect.x + 62, searchRect.y + 11,
+                     gnx::gfx::FontSize::Small,
+                     searchQuery.empty() ? gui::kTextDim : gui::kText);
+
+            const std::string nick = libraryUser.nickname;
+            gfx.fill_circle(1730, 52, 26, gui::kAccent);
+            gfx.text_centered(nick.empty() ? std::string("Z")
+                                           : std::string(1, static_cast<char>(
+                                                 std::toupper(static_cast<unsigned char>(nick[0])))),
+                              1730, 30, gnx::gfx::FontSize::Body,
+                              gnx::gfx::Color{22, 12, 4});
+
+            // --- Section title ---
+            const std::string owner = nick.empty()
+                ? ui("Mi biblioteca", "My library")
+                : std::string(ui("Biblioteca de ", "Library of ")) + nick;
+            gfx.text(gui::fit(gfx, owner, 1000, gnx::gfx::FontSize::Body), 82,
+                     124, gnx::gfx::FontSize::Body, gui::kText);
+            gfx.text_right(std::to_string(visibleGames.size()) + " / " +
+                               std::to_string(libraryGames.size()) + " " +
+                               ui("juegos", "games"),
+                           1838, 130, gnx::gfx::FontSize::Small, gui::kTextDim);
+
+            if (visibleGames.empty()) {
+                std::string emptyTitle;
+                std::string emptyHelp;
+                if (!searchQuery.empty()) {
+                    emptyTitle = ui("No encontramos juegos con esa busqueda",
+                                    "No games matched your search");
+                    emptyHelp = ui("Presiona Y y borra el texto para mostrar todo.",
+                                   "Press Y and clear the text to show everything.");
+                } else if (libraryTab == LibraryTab::Favorites) {
+                    emptyTitle = ui("Todavia no tienes favoritos",
+                                    "You do not have favorites yet");
+                    emptyHelp = ui("En Todos o Recientes, presiona X sobre un juego.",
+                                   "In All or Recent, press X on a game.");
+                } else {
+                    emptyTitle = ui("Todavia no hay juegos recientes",
+                                    "There are no recent games yet");
+                    emptyHelp = ui("Los juegos apareceran aqui cuando los inicies.",
+                                   "Games appear here after you launch them.");
+                }
+                const SDL_Rect emptyRect = {360, 330, 1200, 380};
+                gui::draw_panel(gfx, emptyRect, 32);
+                gfx.text_centered(gui::fit(gfx, emptyTitle, emptyRect.w - 80,
+                                           gnx::gfx::FontSize::Title),
+                                  emptyRect.x + emptyRect.w / 2,
+                                  emptyRect.y + 120, gnx::gfx::FontSize::Title,
+                                  gui::kText);
+                gfx.text_centered(gui::fit(gfx, emptyHelp, emptyRect.w - 80,
+                                           gnx::gfx::FontSize::Body),
+                                  emptyRect.x + emptyRect.w / 2,
+                                  emptyRect.y + 235, gnx::gfx::FontSize::Body,
+                                  gui::kTextDim);
+            } else {
+                const std::size_t pageStart =
+                    (selectedGame / static_cast<std::size_t>(kPageSize)) *
+                    kPageSize;
+                const std::size_t pageEnd = std::min(
+                    visibleGames.size(),
+                    pageStart + static_cast<std::size_t>(kPageSize));
+
+                // Cards are drawn in order; the focused one goes last so its
+                // halo is not covered by its neighbours.
+                const auto drawCard = [&](std::size_t index) {
+                    const int slot = static_cast<int>(index - pageStart);
+                    const int column = slot % kColumns;
+                    const int row = slot / kColumns;
+                    const SDL_Rect card = {
+                        kGridX + column * (kCardWidth + kGapX),
+                        kGridY + row * (kCardHeight + kGapY),
+                        kCardWidth,
+                        kCardHeight,
+                    };
+                    const ZERODROID::GameItem& game =
+                        libraryGames[visibleGames[index]];
+                    const std::string& coverUrl = game.posterUrl.empty()
+                        ? game.bannerUrl : game.posterUrl;
+                    const std::string coverKey = std::to_string(game.id);
+                    gui::GameCardInfo info;
+                    info.cover = covers->get(coverKey, coverUrl);
+                    info.title = game.title;
+                    std::string platform = game.store.empty()
+                        ? game.platform : game.store;
+                    if (platform.empty()) platform = "Boosteroid Cloud";
+                    info.subtitle = platform;
+                    const bool unavailable = coverUrl.empty() ||
+                                             covers->has_result(coverKey);
+                    info.cover_message = unavailable
+                        ? ui("Sin caratula", "No cover")
+                        : ui("Cargando imagen", "Loading image");
+                    info.selected = index == selectedGame;
+                    info.favorite = contains_game_id(
+                        serverSettings.favoriteGameIds, game.id);
+                    gui::draw_game_card(gfx, gfx.renderer(), card, info, ticks);
+                };
+                for (std::size_t index = pageStart; index < pageEnd; ++index) {
+                    if (index != selectedGame) drawCard(index);
+                }
+                drawCard(selectedGame);
+
+                // --- Detail panel for the focused game ---
+                const ZERODROID::GameItem& current =
+                    libraryGames[visibleGames[selectedGame]];
+                const SDL_Rect detail = {82, 778, 1756, 212};
+                gui::draw_panel(gfx, detail, 30);
+                const std::string& curUrl = current.posterUrl.empty()
+                    ? current.bannerUrl : current.posterUrl;
+                const SDL_Rect thumb = {detail.x + 16, detail.y + 16, 320, 180};
+                SDL_Texture* curCover =
+                    covers->get(std::to_string(current.id), curUrl);
+                if (curCover) {
+                    gui::draw_cover(gfx.renderer(), curCover, thumb);
+                } else {
+                    gfx.fill(thumb, gnx::gfx::Color{18, 23, 38});
+                }
+                gfx.mask_corners(thumb, 16, gnx::gfx::Color{25, 31, 49, 255});
+
+                const int infoX = thumb.x + thumb.w + 36;
+                gfx.text(gui::fit(gfx, current.title, 900,
+                                  gnx::gfx::FontSize::Title),
+                         infoX, detail.y + 22, gnx::gfx::FontSize::Title,
+                         gui::kText);
+                std::string curPlatform = current.store.empty()
+                    ? current.platform : current.store;
+                if (curPlatform.empty()) curPlatform = "Boosteroid Cloud";
+                gfx.text(gui::fit(gfx, curPlatform, 900,
+                                  gnx::gfx::FontSize::Body),
+                         infoX, detail.y + 96, gnx::gfx::FontSize::Body,
+                         gui::kAccentHi);
+                if (!libraryNotice.empty()) {
+                    gfx.text(gui::fit(gfx, libraryNotice, 900), infoX,
+                             detail.y + 154, gnx::gfx::FontSize::Small,
+                             gui::kWarn);
+                }
+
+                const bool isFav = contains_game_id(
+                    serverSettings.favoriteGameIds, current.id);
+                gui::draw_button(gfx, {detail.x + detail.w - 440,
+                                       detail.y + 22, 410, 84},
+                                 ui("JUGAR", "PLAY"), "A", gui::kAccent,
+                                 gnx::gfx::Color{22, 12, 4});
+                gui::draw_button(gfx, {detail.x + detail.w - 440,
+                                       detail.y + 122, 410, 68},
+                                 isFav ? ui("Quitar favorito", "Unfavorite")
+                                       : ui("Favorito", "Favorite"),
+                                 "X", gnx::gfx::Color{62, 72, 108, 255});
+
+                const std::size_t page = selectedGame / kPageSize + 1;
+                const std::size_t pages =
+                    (visibleGames.size() + kPageSize - 1) / kPageSize;
+                footerRight = std::string("L / R  ") + ui("Pagina ", "Page ") +
+                              std::to_string(page) + " " + ui("de", "of") + " " +
+                              std::to_string(pages);
+            }
+
+            hints = {{"D-PAD", ui("Mover", "Move")},
+                     {"A", ui("Jugar", "Play")},
+                     {"X", ui("Favorito", "Favorite")},
+                     {"Y", ui("Buscar", "Search")},
+                     {"-", ui("Ajustes", "Settings")},
+                     {"+", ui("Salir", "Exit")}};
         }
 
-        // Draw Footer Glass Bar
-        SDL_Rect footerRect = {0, gnx::gfx::kHeight - 70, gnx::gfx::kWidth, 70};
-        gfx.fill(footerRect, gnx::gfx::kBar);
-        gfx.text(hasSession
-                      ? (settingsOpen
-                           ? ui("Arriba/abajo: opcion   Izq./der.: cambiar   (A) Elegir   (B) Volver",
-                                "Up/down: option   Left/right: change   (A) Select   (B) Back")
-                           : (launchPanel
-                                ? ui("(B) Cancelar inicio   (+) Salir",
-                                     "(B) Cancel launch   (+) Exit")
-                                : ui("(Y) Buscar   (X) Favorito   (-) Settings   (+) Salir",
-                                     "(Y) Search   (X) Favorite   (-) Settings   (+) Exit")))
-                     : ui("(Y) Renovar QR   (+) Salir al menu principal",
-                          "(Y) Refresh QR   (+) Exit to HOME menu"),
-                 40, gnx::gfx::kHeight - 50, gnx::gfx::FontSize::Body,
-                 gnx::gfx::kTextDim);
+        gui::draw_footer(gfx, hints, footerRight);
 
         // End Graphical Frame & Present SDL2 Buffer
         gfx.end_frame();
